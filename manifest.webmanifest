@@ -1,0 +1,10 @@
+{
+  "name": "Lịch làm",
+  "short_name": "Lịch làm",
+  "lang": "vi",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffb199",
+  "theme_color": "#ffb199",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
