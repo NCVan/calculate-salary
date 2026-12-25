@@ -33,13 +33,41 @@ function render() {
     if (a.hash === '#' + p) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (p === 'cai-dat') {
-    if (drawn !== p) renderSettings(); else renderConn(); // không vẽ lại khi đang gõ dở
+    if (drawn !== p) renderSettings(); else { renderJobs(); renderConn(); } // không vẽ lại khi đang gõ dở
   } else {
     const a = document.activeElement, id = $('main').contains(a) ? a.id : '';
     p === 'lich' ? renderCalendar() : renderList();
     if (id) $(id)?.focus({ preventScroll: true });
   }
   drawn = p;
+}
+
+/** Chỉ cho ghi khi đã kết nối và đã đọc xong lịch từ Sheet. */
+function ready() {
+  const { conn, loaded, problem } = store.get();
+  if (conn && loaded) return true;
+  if (!conn) toast('Cần kết nối Google Sheet để lưu.', 'Kết nối', goConnect);
+  else if (problem) toast('Chưa đọc được lịch từ Sheet.', 'Thử lại', store.load);
+  else toast('Đang tải lịch từ Sheet…');
+  return false;
+}
+/** Dòng nhắc khi chưa kết nối, đang tải hoặc bị lỗi. */
+function notice() {
+  const { conn, loaded, problem } = store.get();
+  const row = (text, id, act, label) => `<div class="ask"><span>${text}</span>${id ? `<button class="main" type="button" id="${id}" data-act="${act}">${label}</button>` : ''}</div>`;
+  if (!conn) return row('Chưa kết nối Google Sheet nên chưa lưu được.', 'connect-now', 'connect', 'Kết nối');
+  if (problem) return row(`${loaded ? 'Chưa cập nhật được từ Sheet.' : 'Chưa đọc được lịch từ Sheet.'} ${esc(problem)}`, 'reload', 'sync', 'Thử lại');
+  return loaded ? '' : row('Đang tải lịch từ Sheet…');
+}
+async function saveSettings(edit, done) {
+  if (!ready()) return false;
+  toast('Đang lưu lên Sheet…');
+  try { await store.putSettings(edit); toast(done); return true; }
+  catch (err) { toast(`Chưa lưu được. ${err.message}`); return false; }
+}
+function goConnect() {
+  location.hash = 'cai-dat';
+  setTimeout(() => $('c-url')?.focus(), 100);
 }
 
 // ---------- Lịch ----------
@@ -58,7 +86,6 @@ function renderCalendar() {
     const say = `${LONG[C.weekday(d)]} ${dm(d)}${say1(r?.plan, 'plan')}${say1(r?.real, 'real')}`;
     return `<button type="button" id="d-${d}" class="day${d === now ? ' today' : ''}${C.weekday(d) ? '' : ' sun'}" data-act="day" data-date="${d}" aria-label="${say}"><span>${+d.slice(8)}</span>${r ? pill(r.plan, 'plan') + pill(r.real, 'real') : ''}</button>`;
   }).join('');
-  const failed = store.get().conn && store.status.kind === 'error';
   $('main').innerHTML = `
   <section class="card fit">
     <div class="month">
@@ -68,7 +95,7 @@ function renderCalendar() {
       <button class="round" type="button" id="next" data-act="next" aria-label="Tháng sau">›</button>
     </div>
     <div class="cal">${[1, 2, 3, 4, 5, 6, 0].map(i => `<b${i ? '' : ' class="sun"'}>${SHORT[i]}</b>`).join('')}${lead ? `<div style="grid-column:span ${lead}"></div>` : ''}${cells}</div>
-    ${failed ? `<p class="error" style="margin-top:10px">Chưa gửi được lên Google Sheet, dữ liệu vẫn còn trên máy. <button type="button" data-act="sync">Gửi lại</button></p>` : ''}
+    ${notice()}
   </section>`;
 }
 
@@ -101,7 +128,8 @@ function renderList() {
     }).join('')}</div>
     <p class="note" style="margin-top:10px">Chọn được nhiều tháng. Viền vàng là tháng đã có ghi.</p>
   </section>
-  ${blocks || '<section class="card"><p>Chọn ít nhất một tháng ở trên để xem.</p></section>'}
+  ${notice() && `<section class="card">${notice()}</section>`}
+  ${!store.get().loaded ? '' : blocks || '<section class="card"><p>Chọn ít nhất một tháng ở trên để xem.</p></section>'}
   ${t.days ? `<section class="card total">
     <h3>Tổng tiền công</h3>
     <p class="big">${money(withPlan ? t.pay : t.realPay)}</p>
@@ -127,6 +155,7 @@ const empty = () => toDraft({ id: crypto.randomUUID(), start: '', end: '', break
 const cur = () => drafts[kind][idx];
 
 function openDay(d) {
+  if (!ready()) return;
   day = d;
   const all = store.entries(), of = k => all.filter(e => e.date === d && e.kind === k).sort((a, b) => a.start < b.start ? -1 : 1);
   const plan = of('plan'), real = of('real');
@@ -188,8 +217,9 @@ function setHours(h) {
   edit({ end, byHours: true });
 }
 
-function saveDay(ev) {
+async function saveDay(ev) {
   ev.preventDefault();
+  if (saving) return;
   const all = store.entries(), put = [];
   for (const k of C.KINDS) {
     for (const [i, f] of drafts[k].entries()) {
@@ -204,18 +234,28 @@ function saveDay(ev) {
       put.push(e);
     }
   }
-  store.change(put);
-  $('dlg').close();
-  toast(`Đã lưu ${put.length && new Set(put.map(e => e.kind)).size > 1 ? 'dự định và thực tế' : NAME[kind].toLowerCase()} ngày ${dm(day)}.`);
+  const what = `${put.length && new Set(put.map(e => e.kind)).size > 1 ? 'dự định và thực tế' : NAME[kind].toLowerCase()} ngày ${dm(day)}`;
+  if (await sendForm(() => store.change(put), 'Đang lưu…')) toast(`Đã lưu ${what}.`);
 }
-function deleteDraft() {
-  const f = cur();
-  drafts[kind].splice(idx, 1); idx = 0;
-  if (!f.saved) return drawForm();
-  const old = store.get().entries[f.id];
-  store.change([], [f.id]);
-  $('dlg').close();
-  if (old) toast(`Đã xoá ${NAME[old.kind].toLowerCase()} ngày ${dm(day)}.`, 'Hoàn tác', () => store.change([old]));
+async function deleteDraft() {
+  const f = cur(), old = store.get().entries[f.id];
+  if (!f.saved) { drafts[kind].splice(idx, 1); idx = 0; return drawForm(); }
+  if (!await sendForm(() => store.change([], [f.id]), 'Đang xoá…')) return;
+  if (old) toast(`Đã xoá ${NAME[old.kind].toLowerCase()} ngày ${dm(old.date)}.`, 'Hoàn tác', () => restore(old));
+}
+async function restore(old) {
+  toast('Đang hoàn tác…');
+  try { await store.change([old]); toast('Đã hoàn tác.'); }
+  catch (err) { toast(`Chưa hoàn tác được. ${err.message}`, 'Thử lại', () => restore(old)); }
+}
+/** Khoá bảng nhập trong lúc gửi. Được thì đóng, không được thì giữ nguyên để bấm lại. */
+let saving = false;
+async function sendForm(work, label) {
+  const btn = $('save'), text = btn.textContent;
+  saving = true; $('shift').inert = true; btn.textContent = label; $('err').textContent = '';
+  try { await work(); $('dlg').close(); return true; }
+  catch (err) { $('err').textContent = `Chưa lưu được. ${err.message} Bấm lại để thử.`; return false; }
+  finally { saving = false; $('shift').inert = false; btn.textContent = text; }
 }
 
 // ---------- Cài đặt ----------
@@ -223,7 +263,7 @@ function renderSettings() {
   const s = cfg(), rate = C.rateOn(s.rates, today());
   const curs = [...new Set(['VND', 'JPY', 'KRW', 'TWD', 'USD', 'EUR', 'AUD', s.currency])];
   $('main').innerHTML = `
-  <h1 class="card">Cài đặt</h1>
+  <h1 class="card" style="order:-2">Cài đặt</h1>
   <section class="card set">
     <h2>Tiền mỗi giờ</h2>
     <form id="rate" class="set" novalidate>
@@ -261,15 +301,14 @@ function renderSettings() {
   renderConn();
 }
 function renderJobs() {
+  if (!$('jobs')) return;
   $('jobs').innerHTML = cfg().jobs.map((j, i) => `<span class="tag">${esc(j)}<button type="button" data-act="unjob" data-i="${i}" aria-label="Bỏ ${esc(j)}">✕</button></span>`).join('');
 }
-function addJob() {
-  const name = $('s-job').value.trim(), jobs = cfg().jobs;
+async function addJob() {
+  const name = $('s-job').value.trim();
   if (!name) return $('s-job').focus();
-  if (jobs.some(j => j.toLowerCase() === name.toLowerCase())) return toast('Việc này đã có rồi.');
-  store.putSettings({ ...cfg(), jobs: [...jobs, name] });
-  $('s-job').value = '';
-  renderJobs();
+  if (cfg().jobs.some(j => j.toLowerCase() === name.toLowerCase())) return toast('Việc này đã có rồi.');
+  if (await saveSettings(s => ({ ...s, jobs: [...s.jobs, name] }), `Đã thêm “${name}”.`) && $('s-job')?.value.trim() === name) $('s-job').value = '';
 }
 function renderWalls() {
   const { scene, photo } = wall.current;
@@ -285,12 +324,13 @@ function renderConn() {
   const want = c ? 'yes' : 'no';
   if (el.dataset.on !== want) {
     el.dataset.on = want;
+    el.style.order = c ? '' : -1; // chưa kết nối thì đưa lên đầu
     el.innerHTML = c ? `
       <h2>Kết nối Google Sheet</h2><p id="conn-state"></p>
-      <div class="row"><button type="button" data-act="sync">Đồng bộ ngay</button><button type="button" data-act="share">Chép liên kết cho máy khác</button><button class="danger" type="button" data-act="disconnect">Ngắt kết nối</button></div>
+      <div class="row"><button type="button" data-act="sync">Tải lại từ Sheet</button><button type="button" data-act="share">Chép liên kết cho máy khác</button><button class="danger" type="button" data-act="disconnect">Ngắt kết nối</button></div>
       <p class="note">Liên kết chứa mã kết nối của bạn, chỉ gửi cho chính mình.</p>` : `
       <h2>Kết nối Google Sheet</h2>
-      <p class="note">Chưa kết nối thì lịch chỉ nằm trên trình duyệt này. Cách lấy đường dẫn và mã có trong README của dự án. Khi kết nối, những ngày đã ghi sẽ được gửi lên Sheet.</p>
+      <p class="note">Cần kết nối thì mới lưu được lịch và cài đặt. Cách lấy đường dẫn và mã có trong <a href="https://github.com/NCVan/calculate-salary#readme" target="_blank" rel="noopener">hướng dẫn</a>.${store.leftovers().length ? ` ${store.leftovers().length} ca đã ghi trước đây trên máy này sẽ được gửi lên Sheet.` : ''}</p>
       <form id="connect" class="set" novalidate>
         <div class="fields">
           <label>Đường dẫn (kết thúc bằng /exec)<input id="c-url" type="url" autocomplete="off" placeholder="https://script.google.com/…/exec"></label>
@@ -301,18 +341,16 @@ function renderConn() {
       </form>`;
   }
   if (c) {
-    const t = store.get().lastSync, n = store.pendingCount(), k = store.status.kind;
-    $('conn-state').textContent = k === 'busy' ? 'Đang đồng bộ…' : k === 'error' ? store.status.message
-      : n ? `Còn ${n} thay đổi chờ gửi.` : t ? `Đã lưu lên Sheet lúc ${new Date(t).toLocaleString('vi-VN', { timeStyle: 'short', dateStyle: 'short' })}.` : 'Chưa đồng bộ lần nào.';
+    const { loading, problem } = store.get(), t = store.lastLoad();
+    $('conn-state').textContent = loading ? 'Đang tải từ Sheet…' : problem || (t ? `Đọc từ Sheet lúc ${new Date(t).toLocaleString('vi-VN', { timeStyle: 'short', dateStyle: 'short' })}.` : '');
   }
 }
-function saveRate() {
+async function saveRate() {
   const v = +$('s-rate').value, s = cfg(), pick = $('s-from').value;
   if ($('s-rate').validity.badInput || !(v > 0)) { $('s-err').textContent = 'Nhập số tiền mỗi giờ lớn hơn 0.'; $('s-rate').focus(); return; }
   const from = !s.rates.length || pick === 'all' ? C.ALL_TIME : pick === 'today' ? today() : today().slice(0, 7) + '-01';
-  store.putSettings({ ...s, currency: $('s-currency').value, rates: C.setRate(s.rates, v, from) });
-  renderSettings();
-  toast('Đã lưu tiền mỗi giờ.');
+  const currency = $('s-currency').value;
+  if (await saveSettings(c => ({ ...c, currency, rates: C.setRate(c.rates, v, from) }), 'Đã lưu tiền mỗi giờ.') && $('s-rate')) renderSettings();
 }
 async function tryConnect(url, key) {
   try {
@@ -324,7 +362,7 @@ async function tryConnect(url, key) {
   }
 }
 
-let toastTimer;
+let toastTimer, toastNo = 0;
 function toast(text, label, fn) {
   const t = $('toast'), span = document.createElement('span');
   span.textContent = text;
@@ -335,7 +373,8 @@ function toast(text, label, fn) {
     t.append(b);
   }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.textContent = ''; }, label ? 9000 : 3500);
+  toastTimer = setTimeout(() => { t.textContent = ''; }, 3000);
+  return ++toastNo;
 }
 
 // ---------- Sự kiện ----------
@@ -346,17 +385,17 @@ const actions = {
   now() { month = today().slice(0, 7); render(); },
   year(el) { year += +el.dataset.n; render(); },
   pick(el) { const m = el.dataset.ym; picked.has(m) ? picked.delete(m) : picked.add(m); render(); },
-  unjob(el) {
-    const old = cfg().jobs, name = old[+el.dataset.i];
-    const put = jobs => { store.putSettings({ ...cfg(), jobs }); if ($('jobs')) renderJobs(); };
-    put(old.filter(j => j !== name));
-    toast(`Đã bỏ “${name}”.`, 'Hoàn tác', () => put(old));
+  connect: goConnect,
+  async unjob(el) {
+    const name = cfg().jobs[+el.dataset.i], i = +el.dataset.i;
+    if (await saveSettings(s => ({ ...s, jobs: s.jobs.filter(j => j !== name) }), '')) {
+      toast(`Đã bỏ “${name}”.`, 'Hoàn tác', () => saveSettings(s => ({ ...s, jobs: s.jobs.toSpliced(i, 0, name) }), 'Đã hoàn tác.'));
+    }
   },
   wall(el) { wall.set({ scene: el.dataset.scene }); renderWalls(); $(el.id)?.focus(); },
-  sync() { store.sync(); },
+  sync() { store.load(); },
   disconnect() {
-    const n = store.pendingCount();
-    if (confirm(`Ngắt kết nối? Dữ liệu trong Sheet và trên máy này vẫn còn.${n ? ` Có ${n} thay đổi chưa gửi lên.` : ''}`)) store.disconnect();
+    if (confirm('Ngắt kết nối? Dữ liệu trong Sheet vẫn còn.')) store.disconnect();
   },
   share() { copyText(location.href.split('#')[0] + '#noi=' + btoa(JSON.stringify(store.get().conn)), 'Đã chép. Mở liên kết này trên máy kia.'); },
 };
@@ -386,8 +425,8 @@ $('main').addEventListener('change', async ev => {
     render();
   }
   if ('auto' in el.dataset) {
-    store.putSettings({ ...cfg(), nightPct: +$('s-nightPct').value || 0, nightStart: $('s-nightStart').value, nightEnd: $('s-nightEnd').value });
-    toast('Đã lưu phụ thu đêm.');
+    const night = { nightPct: +$('s-nightPct').value || 0, nightStart: $('s-nightStart').value, nightEnd: $('s-nightEnd').value };
+    if (!await saveSettings(c => ({ ...c, ...night }), 'Đã lưu phụ thu đêm.') && $('s-nightPct')) renderSettings();
   }
   if (el.id === 'photo' && el.files[0]) {
     try { await wall.usePhoto(el.files[0]); toast('Đã đổi hình nền.'); } catch (err) { toast(err.message); }
@@ -411,7 +450,8 @@ $('which').addEventListener('change', () => { idx = +$('which').value; $('err').
 $('more').addEventListener('click', () => { drafts[kind].push(empty()); idx = drafts[kind].length - 1; $('err').textContent = ''; drawForm(); $('f-start').focus(); });
 $('del').addEventListener('click', deleteDraft);
 $('close').addEventListener('click', () => $('dlg').close());
-$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg')) $('dlg').close(); });
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') && !saving) $('dlg').close(); });
+$('dlg').addEventListener('cancel', ev => { if (saving) ev.preventDefault(); });
 
 /** Mở từ liên kết cho máy khác. Hỏi trước, vì liên kết lạ có thể trỏ dữ liệu sang Sheet của người khác. */
 function takeLink() {
@@ -421,7 +461,7 @@ function takeLink() {
   try {
     const { url, key } = JSON.parse(atob(decodeURIComponent(m[1])));
     if (!store.validUrl(url) || typeof key !== 'string') throw 0;
-    if (confirm('Kết nối trình duyệt này với Google Sheet trong liên kết? Chỉ đồng ý nếu chính bạn đã tạo liên kết. Lịch trên máy này sẽ được gửi lên Sheet đó.')) tryConnect(url, key);
+    if (confirm('Kết nối trình duyệt này với Google Sheet trong liên kết? Chỉ đồng ý nếu chính bạn đã tạo liên kết. ')) tryConnect(url, key);
   } catch { toast('Liên kết kết nối không đúng.'); }
 }
 addEventListener('hashchange', () => { takeLink(); render(); scrollTo(0, 0); });
@@ -429,8 +469,13 @@ let lastDay = today();
 document.addEventListener('visibilitychange', () => { if (today() !== lastDay) { lastDay = today(); render(); } });
 
 wall.apply();
-store.subscribe(render);
+let shown = null;
+store.subscribe(() => {
+  const s = store.get(), now = `${s.conn?.url} ${s.loaded}`;
+  if (now !== shown) { shown = now; drawn = ''; } // vừa kết nối hoặc vừa đọc xong: vẽ lại cả trang cài đặt
+  render();
+});
 takeLink();
 render();
-store.sync();
+store.load();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

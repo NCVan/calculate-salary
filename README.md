@@ -35,7 +35,7 @@ Về sau mỗi lần push lên `master`, web tự cập nhật.
 
 ## 3. Nối web với Sheet
 
-Mở web, vào **Cài đặt**, dán đường dẫn `/exec` và mã kết nối. Chưa nối thì web vẫn dùng được, nhưng dữ liệu chỉ nằm trên trình duyệt đó.
+Mở web, vào **Cài đặt**, dán đường dẫn `/exec` và mã kết nối. Phải nối thì mới lưu được. Lịch và cài đặt được đọc và ghi trực tiếp trên Sheet, trên máy chỉ nhớ đường dẫn, mã kết nối và hình nền. Không gửi được thì web báo lỗi, bảng nhập vẫn giữ nguyên để bấm lưu lại.
 
 Dùng trên điện thoại: ở máy đã nối, bấm **Chép liên kết cho máy khác**, mở liên kết đó trên điện thoại, rồi thêm trang vào màn hình chính.
 
@@ -51,9 +51,9 @@ Hình nền chỉ lưu trên từng máy, không gửi lên Sheet.
 
 ## Ghi trực tiếp trong Sheet
 
-Thêm dòng vào trang `LichLam`: ngày `2026-12-25` hoặc `25/12/2026`, loại `Dự định` hoặc `Thực tế`, giờ `08:00`. Cột ID và Số giờ để trống, web sẽ tự điền ở lần đồng bộ sau. Dòng sai định dạng được giữ nguyên trong Sheet nhưng không hiện trên web.
+Thêm dòng vào trang `LichLam`: ngày `2026-12-25` hoặc `25/12/2026`, loại `Dự định` hoặc `Thực tế`, giờ `08:00`. Cột ID và Số giờ để trống, web sẽ tự điền ở lần mở sau. Dòng sai định dạng được giữ nguyên trong Sheet nhưng không hiện trên web.
 
-Sửa cùng một ca trên hai máy thì lần đồng bộ sau cùng được giữ.
+Sửa cùng một ca trên hai máy thì lần lưu sau cùng được giữ.
 
 ## Sửa Code.gs về sau
 

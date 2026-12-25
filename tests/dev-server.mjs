@@ -14,6 +14,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/exec') {
     let body = ''; for await (const c of req) body += c;
+    res.setHeader('Access-Control-Allow-Origin', '*'); // như Apps Script thật
     return res.end(backend.postRaw(body));
   }
   const file = path.join(root, url.pathname === '/' ? 'index.html' : path.normalize(decodeURIComponent(url.pathname)));
