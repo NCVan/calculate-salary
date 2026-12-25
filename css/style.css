@@ -83,6 +83,9 @@ nav svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stro
 .ask { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; font-weight: 500; }
 .ask button { flex: none; }
 
+.steps { margin: 12px 0; padding-left: 22px; line-height: 1.7; }
+a.button { display: inline-block; padding: 10px 20px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 700; text-decoration: none; }
+
 /* Bảng nhập */
 dialog { border: 0; padding: 0; color: inherit; background: #fff; width: min(480px, 100vw); max-width: none; max-height: 94dvh; border-radius: 30px; }
 dialog::backdrop { background: rgb(42 31 69 / .5); }

@@ -28,6 +28,7 @@ const dm = d => `${+d.slice(8)}/${+d.slice(5, 7)}`;
 const page = () => PAGES.find(p => '#' + p === location.hash) ?? PAGES[0];
 
 function render() {
+  if (iconPage() && !isApp() && location.hash.startsWith('#noi=')) return renderIconGuide();
   const p = page();
   document.querySelectorAll('nav a').forEach(a => {
     if (a.hash === '#' + p) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -327,7 +328,7 @@ function renderConn() {
     el.style.order = c ? '' : -1; // chưa kết nối thì đưa lên đầu
     el.innerHTML = c ? `
       <h2>Kết nối Google Sheet</h2><p id="conn-state"></p>
-      <div class="row"><button type="button" data-act="sync">Tải lại từ Sheet</button><button type="button" data-act="share">Chép liên kết cho máy khác</button><button class="danger" type="button" data-act="disconnect">Ngắt kết nối</button></div>
+      <div class="row"><button type="button" data-act="sync">Tải lại từ Sheet</button><button type="button" data-act="share">Chép liên kết cho máy khác</button>${onIphone() ? '<button type="button" data-act="icon">Thêm vào màn hình chính</button>' : ''}<button class="danger" type="button" data-act="disconnect">Ngắt kết nối</button></div>
       <p class="note">Liên kết chứa mã kết nối của bạn, chỉ gửi cho chính mình.</p>` : `
       <h2>Kết nối Google Sheet</h2>
       <p class="note">Cần kết nối thì mới lưu được lịch và cài đặt. Cách lấy đường dẫn và mã có trong <a href="https://github.com/NCVan/calculate-salary#readme" target="_blank" rel="noopener">hướng dẫn</a>.${store.leftovers().length ? ` ${store.leftovers().length} ca đã ghi trước đây trên máy này sẽ được gửi lên Sheet.` : ''}</p>
@@ -395,9 +396,10 @@ const actions = {
   wall(el) { wall.set({ scene: el.dataset.scene }); renderWalls(); $(el.id)?.focus(); },
   sync() { store.load(); },
   disconnect() {
-    if (confirm('Ngắt kết nối? Dữ liệu trong Sheet vẫn còn.')) store.disconnect();
+    if (confirm('Ngắt kết nối? Dữ liệu trong Sheet vẫn còn.')) { store.disconnect(); localStorage.setItem(OFF, '1'); }
   },
-  share() { copyText(location.href.split('#')[0] + '#noi=' + btoa(JSON.stringify(store.get().conn)), 'Đã chép. Mở liên kết này trên máy kia.'); },
+  icon() { location.href = location.pathname + '?icon' + linkHash(); },
+  share() { copyText(location.origin + location.pathname + linkHash(), 'Đã chép. Mở liên kết này trên máy kia.'); },
 };
 document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-act]');
@@ -453,15 +455,40 @@ $('close').addEventListener('click', () => $('dlg').close());
 $('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') && !saving) $('dlg').close(); });
 $('dlg').addEventListener('cancel', ev => { if (saving) ev.preventDefault(); });
 
+// ---------- Biểu tượng trên iPhone ----------
+// iPhone tách dữ liệu của biểu tượng khỏi Safari, nên biểu tượng phải mang sẵn kết nối trong địa chỉ.
+// Phần sau dấu # không được gửi lên máy chủ GitHub.
+const OFF = 'lich-lam-da-ngat';
+const iconPage = () => /^\?icon\b/.test(location.search);
+const isApp = () => navigator.standalone === true;
+const onIphone = () => navigator.standalone === false && navigator.maxTouchPoints > 1;
+const linkHash = () => store.get().conn ? '#noi=' + btoa(JSON.stringify(store.get().conn)) : '';
+function renderIconGuide() {
+  drawn = '';
+  $('main').innerHTML = `<section class="card"><h1>Thêm vào màn hình chính</h1>
+    <ol class="steps"><li>Bấm nút <b>Chia sẻ</b> của Safari (hình vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>.</li><li>Bấm <b>Thêm</b>. Mở biểu tượng mới là tự kết nối.</li></ol>
+    <p class="note">Nếu đã có biểu tượng cũ thì xoá đi. Địa chỉ trang này chứa mã kết nối, đừng gửi hay chụp cho người khác.</p>
+    <div class="row"><a class="button" href="#cai-dat">Xong</a></div></section>`;
+}
+
 /** Mở từ liên kết cho máy khác. Hỏi trước, vì liên kết lạ có thể trỏ dữ liệu sang Sheet của người khác. */
 function takeLink() {
+  if (iconPage() && !isApp() && !location.hash.startsWith('#noi=')) { // rời trang hướng dẫn thì về địa chỉ thường
+    location.replace(location.pathname + location.hash);
+    return;
+  }
   const m = /^#noi=(.+)$/.exec(location.hash);
   if (!m) return;
-  history.replaceState(null, '', '#cai-dat');
+  const app = iconPage() && isApp();
+  if (iconPage() && !app && location.hash === linkHash()) return; // đang ở trang hướng dẫn thêm biểu tượng
+  history.replaceState(null, '', app ? '#lich' : location.pathname + '#cai-dat');
+  // Biểu tượng luôn mở kèm liên kết: chỉ dùng cho lần đầu, không đè kết nối đang có hay nối lại sau khi đã ngắt.
+  if (app && (store.get().conn || localStorage.getItem(OFF))) return;
   try {
     const { url, key } = JSON.parse(atob(decodeURIComponent(m[1])));
     if (!store.validUrl(url) || typeof key !== 'string') throw 0;
-    if (confirm('Kết nối trình duyệt này với Google Sheet trong liên kết? Chỉ đồng ý nếu chính bạn đã tạo liên kết. ')) tryConnect(url, key);
+    if (app) { toast('Đang kết nối với Google Sheet…'); tryConnect(url, key); }
+    else if (confirm('Kết nối trình duyệt này với Google Sheet trong liên kết? Chỉ đồng ý nếu chính bạn đã tạo liên kết. ')) tryConnect(url, key);
   } catch { toast('Liên kết kết nối không đúng.'); }
 }
 addEventListener('hashchange', () => { takeLink(); render(); scrollTo(0, 0); });

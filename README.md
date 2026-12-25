@@ -37,7 +37,9 @@ Về sau mỗi lần push lên `master`, web tự cập nhật.
 
 Mở web, vào **Cài đặt**, dán đường dẫn `/exec` và mã kết nối. Phải nối thì mới lưu được. Lịch và cài đặt được đọc và ghi trực tiếp trên Sheet, trên máy chỉ nhớ đường dẫn, mã kết nối và hình nền. Không gửi được thì web báo lỗi, bảng nhập vẫn giữ nguyên để bấm lưu lại.
 
-Dùng trên điện thoại: ở máy đã nối, bấm **Chép liên kết cho máy khác**, mở liên kết đó trên điện thoại, rồi thêm trang vào màn hình chính.
+Dùng trên điện thoại: ở máy đã nối, bấm **Chép liên kết cho máy khác**, mở liên kết đó trên điện thoại.
+
+Thêm vào màn hình chính trên iPhone: trong Safari đã nối, vào **Cài đặt → Thêm vào màn hình chính** rồi làm theo hướng dẫn. iPhone tách dữ liệu của biểu tượng khỏi Safari, nên thêm từ trang khác thì phải nhập lại kết nối. Biểu tượng tạo theo cách này chứa mã kết nối.
 
 ## Cách tính
 
